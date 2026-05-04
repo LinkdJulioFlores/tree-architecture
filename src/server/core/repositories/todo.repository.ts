@@ -1,6 +1,6 @@
-import { prisma } from '#/db'
 import { Effect, Layer, ServiceMap } from 'effect'
 import type { Prisma } from '#/generated/prisma/client.js'
+import { Prisma as PrismaService } from '#/generated/prisma/effect'
 import {
   PrismaQueryFailed,
   PrismaSynthesisFailed,
@@ -21,33 +21,36 @@ export class TodoRepository extends ServiceMap.Service<
 >()('TodoRepository') {}
 
 const makeTodoRepository = Effect.gen(function* () {
+  const prisma = yield* PrismaService
+
   return {
     create: <T extends Prisma.TodoCreateArgs>(args: T) =>
-      Effect.tryPromise({
-        try: () => prisma.todo.create(args) as Promise<Prisma.TodoGetPayload<T>>,
-        catch: (error) =>
-          new PrismaSynthesisFailed({
-            message: `Failed to create todo: ${String(error)}`,
-            userMessage: 'Could not create the todo.',
-            category: 'system',
-            severity: 'high',
-            strategy: 'log',
-          }),
-      }),
+      prisma.todo.create(args).pipe(
+        Effect.mapError(
+          (error) =>
+            new PrismaSynthesisFailed({
+              message: `Failed to create todo: ${String(error)}`,
+              userMessage: 'Could not create the todo.',
+              category: 'system',
+              severity: 'high',
+              strategy: 'log',
+            }),
+        ),
+      ),
 
     readMany: <T extends Prisma.TodoFindManyArgs>(args: T) =>
-      Effect.tryPromise({
-        try: () =>
-          prisma.todo.findMany(args) as Promise<Prisma.TodoGetPayload<T>[]>,
-        catch: (error) =>
-          new PrismaQueryFailed({
-            message: `Failed to read todos: ${String(error)}`,
-            userMessage: 'Could not read todos.',
-            category: 'system',
-            severity: 'high',
-            strategy: 'log',
-          }),
-      }),
+      prisma.todo.findMany(args).pipe(
+        Effect.mapError(
+          (error) =>
+            new PrismaQueryFailed({
+              message: `Failed to read todos: ${String(error)}`,
+              userMessage: 'Could not read todos.',
+              category: 'system',
+              severity: 'high',
+              strategy: 'log',
+            }),
+        ),
+      ),
   } satisfies TodoRepositoryShape
 })
 

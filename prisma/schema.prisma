@@ -3,6 +3,12 @@ generator client {
   output   = "../src/generated/prisma"
 }
 
+generator effect {
+  provider         = "node ./prisma/effect-prisma-generator.cjs"
+  output           = "../src/generated/prisma/effect"
+  clientImportPath = "../client"
+}
+
 datasource db {
   provider = "sqlite"
 }
