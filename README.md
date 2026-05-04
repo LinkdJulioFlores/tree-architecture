@@ -1,252 +1,210 @@
-Welcome to your new TanStack Start app! 
+# Tree Architecture Demo
 
-# Getting Started
+A small TanStack Start app that shows one way to structure server code with
+Effect, Prisma, and clear feature layers.
 
-To run this application:
+The app includes a working Todo example. It is intentionally simple so you can
+run it, create a few todos, and then inspect how the request moves through the
+server architecture.
 
-```bash
-npm install
-npm run dev
-```
+## Quick Start
 
-# Building For Production
-
-To build this application for production:
+Install dependencies:
 
 ```bash
-npm run build
+pnpm install
 ```
 
-## Testing
-
-This project uses [Vitest](https://vitest.dev/) for testing. You can run the tests with:
+Generate Prisma code:
 
 ```bash
-npm run test
+pnpm db:generate
 ```
 
-## Styling
-
-This project uses [Tailwind CSS](https://tailwindcss.com/) for styling.
-
-### Removing Tailwind CSS
-
-If you prefer not to use Tailwind CSS:
-
-1. Remove the demo pages in `src/routes/demo/`
-2. Replace the Tailwind import in `src/styles.css` with your own styles
-3. Remove `tailwindcss()` from the plugins array in `vite.config.ts`
-4. Uninstall the packages: `npm install @tailwindcss/vite tailwindcss -D`
-
-## Linting & Formatting
-
-
-This project uses [eslint](https://eslint.org/) and [prettier](https://prettier.io/) for linting and formatting. Eslint is configured using [tanstack/eslint-config](https://tanstack.com/config/latest/docs/eslint). The following scripts are available:
+Create or update the local SQLite database:
 
 ```bash
-npm run lint
-npm run format
-npm run check
+pnpm db:push
 ```
 
-
-## Deploy with Nitro
-
-This project uses Nitro as a generic server adapter, so it can run on any Node-compatible host.
+Run the app:
 
 ```bash
-npm run build
-node dist/server/index.mjs
+pnpm dev
 ```
 
-The build output is a self-contained Node server. To deploy, push the `dist/` directory to your host (Render, Fly.io, your own VPS, etc.) and run the server command above.
+Open the local URL printed by Vite, usually:
 
-For host-specific presets (Vercel, Netlify, Cloudflare, AWS Lambda, etc.) and tuning, see https://v3.nitro.build/deploy.
+```txt
+http://localhost:3000
+```
 
+## What to Try
 
-## Setting up Better Auth
+Start with the home page. Add a todo and refresh the page. The app stores todos
+in the local SQLite database defined by `DATABASE_URL` in `.env`.
 
-1. Generate and set the `BETTER_AUTH_SECRET` environment variable in your `.env.local`:
+If you want sample data, run:
 
-   ```bash
-   npx -y @better-auth/cli secret
-   ```
+```bash
+pnpm db:seed
+```
 
-2. Visit the [Better Auth documentation](https://www.better-auth.com) to unlock the full potential of authentication in your app.
+## Project Stack
 
-### Adding a Database (Optional)
+- TanStack Start and TanStack Router
+- React 19
+- Effect v4 beta.25 with `ServiceMap`
+- Prisma 7 with SQLite
+- Better Auth
+- shadcn/ui
+- pnpm
 
-Better Auth can work in stateless mode, but to persist user data, add a database:
+## How the Todo Feature Works
 
-```typescript
-// src/lib/auth.ts
-import { betterAuth } from "better-auth";
-import { Pool } from "pg";
+The Todo feature follows the same request path every time:
 
-export const auth = betterAuth({
-  database: new Pool({
-    connectionString: process.env.DATABASE_URL,
+```txt
+Route
+  -> Handler
+  -> Workflow
+  -> Service
+  -> Repository
+  -> Prisma
+```
+
+Files to read in order:
+
+1. `src/routes/index.tsx`
+2. `src/server/core/app/handlers/create-todo.handler.ts`
+3. `src/server/core/workflows/todo/todo.workflow.ts`
+4. `src/server/core/domain/todo/todo.service.ts`
+5. `src/server/core/repositories/todo.repository.ts`
+
+The important idea is that each layer has one job:
+
+- The route renders UI and calls server functions.
+- The handler validates input and runs an Effect program with `runServerEffect`.
+- The workflow coordinates the use case and owns transactions.
+- The service contains business rules.
+- The repository talks to Prisma.
+
+## Transactions
+
+The Todo create flow uses a transaction even though the operation is small. This
+keeps the demo close to how larger features should work.
+
+In `src/server/core/workflows/todo/todo.workflow.ts`, `createTodo` wraps the
+service call with:
+
+```ts
+prisma.$transaction(
+  Effect.gen(function* () {
+    return yield* todoSvc.createTodo(args)
   }),
-  // ... rest of config
-});
+)
 ```
 
-Then run migrations:
+That means future multi-step workflows can add more service calls inside the
+same transaction without changing the handler or route.
+
+## Prisma and Effect
+
+Prisma code is generated from `prisma/schema.prisma`.
+
+This project generates two things:
+
+- The normal Prisma client in `src/generated/prisma`
+- An Effect-friendly Prisma service in `src/generated/prisma/effect`
+
+The Effect Prisma service is what repositories use. It provides model methods
+like `prisma.todo.create(...)` and transaction helpers like
+`prisma.$transaction(...)`.
+
+When you change the Prisma schema, run:
 
 ```bash
-npx -y @better-auth/cli migrate
+pnpm db:generate
+pnpm db:push
 ```
 
+## Auth
 
+Better Auth is wired up and backed by Prisma. The auth tables are already in
+`prisma/schema.prisma`:
 
-## Routing
+- `User`
+- `Session`
+- `Account`
+- `Verification`
 
-This project uses [TanStack Router](https://tanstack.com/router) with file-based routing. Routes are managed as files in `src/routes`.
+The auth API route lives at:
 
-### Adding A Route
-
-To add a new route to your application just add a new file in the `./src/routes` directory.
-
-TanStack will automatically generate the content of the route file for you.
-
-Now that you have two routes you can use a `Link` component to navigate between them.
-
-### Adding Links
-
-To use SPA (Single Page Application) navigation you will need to import the `Link` component from `@tanstack/react-router`.
-
-```tsx
-import { Link } from "@tanstack/react-router";
+```txt
+src/routes/api/auth/$.ts
 ```
 
-Then anywhere in your JSX you can use it like so:
+## Useful Commands
 
-```tsx
-<Link to="/about">About</Link>
+```bash
+pnpm dev
+pnpm types
+pnpm lint
+pnpm test
+pnpm build
+pnpm db:generate
+pnpm db:push
+pnpm db:seed
 ```
 
-This will create a link that will navigate to the `/about` route.
+## Adding Another Feature
 
-More information on the `Link` component can be found in the [Link documentation](https://tanstack.com/router/v1/docs/framework/react/api/router/linkComponent).
+Use Todo as the template:
 
-### Using A Layout
+1. Add repository methods in `src/server/core/repositories`.
+2. Add service logic in `src/server/core/domain/<feature>`.
+3. Add workflow orchestration in `src/server/core/workflows/<feature>`.
+4. Compose the workflow layer in `src/server/core/workflows/<feature>`.
+5. Add one handler file per server action in `src/server/core/app/handlers`.
+6. Call the handler from a route or component.
 
-In the File Based Routing setup the layout is located in `src/routes/__root.tsx`. Anything you add to the root route will appear in all the routes. The route content will appear in the JSX where you render `{children}` in the `shellComponent`.
+Keep database calls in repositories. Keep transactions in workflows. Keep
+handlers focused on validation, DTO shaping, and `runServerEffect`.
 
-Here is an example layout that includes a header:
+## Developing with AI
 
-```tsx
-import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
+When you want an AI coding agent to add a feature, start by giving it the
+architecture rules and asking it to create a roadmap before implementation.
 
-export const Route = createRootRoute({
-  head: () => ({
-    meta: [
-      { charSet: 'utf-8' },
-      { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: 'My App' },
-    ],
-  }),
-  shellComponent: ({ children }) => (
-    <html lang="en">
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <header>
-          <nav>
-            <Link to="/">Home</Link>
-            <Link to="/about">About</Link>
-          </nav>
-        </header>
-        {children}
-        <Scripts />
-      </body>
-    </html>
-  ),
-})
+Copy this into your AI chat:
+
+```txt
+Read the implementation rules and server architecture under docs/.
+Then proceed with <feature>.
+
+Before coding:
+- Use web search to research the feature area and current market patterns.
+- Create a roadmap folder under docs/.
+- Add a roadmap document that explains the feature, entities, user flows,
+  architecture slice, implementation phases, and open questions.
+- Follow the handler -> workflow -> service -> repository architecture.
+- Keep transactions in workflows and database access in repositories.
 ```
 
-More information on layouts can be found in the [Layouts documentation](https://tanstack.com/router/latest/docs/framework/react/guide/routing-concepts#layouts).
+Replace `<feature>` with the thing you want to build, for example:
 
-## Server Functions
-
-TanStack Start provides server functions that allow you to write server-side code that seamlessly integrates with your client components.
-
-```tsx
-import { createServerFn } from '@tanstack/react-start'
-
-const getServerTime = createServerFn({
-  method: 'GET',
-}).handler(async () => {
-  return new Date().toISOString()
-})
-
-// Use in a component
-function MyComponent() {
-  const [time, setTime] = useState('')
-  
-  useEffect(() => {
-    getServerTime().then(setTime)
-  }, [])
-  
-  return <div>Server time: {time}</div>
-}
+```txt
+Read the implementation rules and server architecture under docs/.
+Then proceed with inventory transfers.
 ```
 
-## API Routes
+## Architecture Docs
 
-You can create API routes by using the `server` property in your route definitions:
+For the full rules and examples, read:
 
-```tsx
-import { createFileRoute } from '@tanstack/react-router'
-import { json } from '@tanstack/react-start'
-
-export const Route = createFileRoute('/api/hello')({
-  server: {
-    handlers: {
-      GET: () => json({ message: 'Hello, World!' }),
-    },
-  },
-})
-```
-
-## Data Fetching
-
-There are multiple ways to fetch data in your application. You can use TanStack Query to fetch data from a server. But you can also use the `loader` functionality built into TanStack Router to load the data for a route before it's rendered.
-
-For example:
-
-```tsx
-import { createFileRoute } from '@tanstack/react-router'
-
-export const Route = createFileRoute('/people')({
-  loader: async () => {
-    const response = await fetch('https://swapi.dev/api/people')
-    return response.json()
-  },
-  component: PeopleComponent,
-})
-
-function PeopleComponent() {
-  const data = Route.useLoaderData()
-  return (
-    <ul>
-      {data.results.map((person) => (
-        <li key={person.name}>{person.name}</li>
-      ))}
-    </ul>
-  )
-}
-```
-
-Loaders simplify your data fetching logic dramatically. Check out more information in the [Loader documentation](https://tanstack.com/router/latest/docs/framework/react/guide/data-loading#loader-parameters).
-
-# Demo files
-
-Files prefixed with `demo` can be safely deleted. They are there to provide a starting point for you to play around with the features you've installed.
-
-# Learn More
-
-You can learn more about all of the offerings from TanStack in the [TanStack documentation](https://tanstack.com).
-
-For TanStack Start specific documentation, visit [TanStack Start](https://tanstack.com/start).
+- `docs/architecture/ai-feature-implementation-guide.md`
+- `docs/architecture/server-architecture.md`
+- `docs/architecture/handler-layer.md`
+- `docs/architecture/workflow-layer.md`
+- `docs/architecture/service-layer.md`
+- `docs/architecture/repository-layer.md`
